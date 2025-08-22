@@ -1,0 +1,161 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>Chit Chat Communicator</title>
+    <link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+    <script src="https://cdn.tailwindcss.com"></script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Inter:wght@400;600;700&display=swap');
+        body {
+            font-family: 'Inter', sans-serif;
+        }
+        /* Custom spinner for loading state */
+        .spinner {
+            border: 4px solid rgba(255, 255, 255, 0.3);
+            border-top: 4px solid #ffffff;
+            border-radius: 50%;
+            width: 24px;
+            height: 24px;
+            animation: spin 1s linear infinite;
+        }
+        @keyframes spin {
+            0% { transform: rotate(0deg); }
+            100% { transform: rotate(360deg); }
+        }
+        .code-block {
+            background-color: #2d2d2d;
+            color: #f8f8f2;
+            padding: 1rem;
+            border-radius: 0.5rem;
+            overflow-x: auto;
+        }
+    </style>
+    <link rel="stylesheet" href="https://cdnjs.cloudflare.com/ajax/libs/font-awesome/5.15.3/css/all.min.css">
+</head>
+<body class="bg-gradient-to-br from-blue-100 to-indigo-200 min-h-screen flex items-center justify-center p-4">
+    <div class="bg-white p-8 rounded-xl shadow-2xl w-full max-w-2xl">
+        <h1 class="text-4xl font-extrabold text-center text-indigo-700 mb-8">
+            <i class="fas fa-magic mr-3"></i> Gemini Multimodal Generator
+        </h1>
+
+        <div class="mb-6">
+            <label for="promptInput" class="block text-gray-700 text-lg font-medium mb-2">Enter your prompt:</label>
+            <textarea id="promptInput" rows="6" placeholder="e.g., Write a short story about a time-traveling cat. Or, 'Generate an image of a futuristic city.' Or, 'Write a Python function for Fibonacci sequence.'"
+                      class="w-full px-4 py-3 border border-gray-300 rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-500 text-lg resize-y"></textarea>
+        </div>
+
+        <div class="mb-6">
+            <label class="block text-gray-700 text-lg font-medium mb-2">Desired Output:</label>
+            <div class="flex flex-wrap gap-4">
+                <label class="inline-flex items-center">
+                    <input type="radio" name="outputType" value="text" class="form-radio text-indigo-600 h-5 w-5" checked>
+                    <span class="ml-2 text-gray-700 text-lg">Text</span>
+                </label>
+                <label class="inline-flex items-center">
+                    <input type="radio" name="outputType" value="image" class="form-radio text-indigo-600 h-5 w-5">
+                    <span class="ml-2 text-gray-700 text-lg">Image</span>
+                </label>
+                <label class="inline-flex items-center">
+                    <input type="radio" name="outputType" value="code" class="form-radio text-indigo-600 h-5 w-5">
+                    <span class="ml-2 text-gray-700 text-lg">Code</span>
+                </label>
+            </div>
+        </div>
+
+        <button id="generateBtn"
+                class="w-full bg-indigo-600 text-white py-3 rounded-lg hover:bg-indigo-700 transition duration-300 ease-in-out transform hover:scale-105 text-xl font-semibold shadow-md flex items-center justify-center">
+            <span id="buttonText"><i class="fas fa-cogs mr-2"></i> Generate</span>
+            <div id="spinner" class="spinner hidden"></div>
+        </button>
+
+        <div id="resultsContainer" class="mt-8 p-6 bg-gray-50 rounded-lg border border-gray-200 shadow-inner">
+            <h2 class="text-2xl font-semibold text-gray-800 mb-4">Generated Output:</h2>
+            <div id="generatedOutput" class="text-gray-900 leading-relaxed text-lg whitespace-pre-wrap">
+                Your generated content will appear here.
+            </div>
+            <div id="errorOutput" class="text-red-600 font-semibold mt-4 hidden"></div>
+        </div>
+    </div>
+
+    <script>
+        const promptInput = document.getElementById('promptInput');
+        const outputTypeRadios = document.querySelectorAll('input[name="outputType"]');
+        const generateBtn = document.getElementById('generateBtn');
+        const buttonText = document.getElementById('buttonText');
+        const spinner = document.getElementById('spinner');
+        const generatedOutput = document.getElementById('generatedOutput');
+        const errorOutput = document.getElementById('errorOutput');
+
+        generateBtn.addEventListener('click', async () => {
+            const prompt = promptInput.value.trim();
+            const outputType = document.querySelector('input[name="outputType"]:checked').value;
+
+            if (!prompt) {
+                errorOutput.textContent = 'Please enter a prompt to generate content.';
+                errorOutput.classList.remove('hidden');
+                generatedOutput.innerHTML = 'Your generated content will appear here.'; // Clear previous result
+                return;
+            }
+
+            // Clear previous results and errors
+            generatedOutput.innerHTML = '';
+            errorOutput.textContent = '';
+            errorOutput.classList.add('hidden');
+
+            // Show loading state
+            buttonText.classList.add('hidden');
+            spinner.classList.remove('hidden');
+            generateBtn.disabled = true;
+
+            try {
+                const response = await fetch('/generate_text', { // Backend endpoint remains '/generate_text'
+                    method: 'POST',
+                    headers: {
+                        'Content-Type': 'application/json',
+                    },
+                    body: JSON.stringify({ prompt: prompt, output_type: outputType }), // Send output_type to backend
+                });
+
+                const data = await response.json();
+
+                if (response.ok) {
+                    if (outputType === 'image' && data.generated_image_url) {
+                        generatedOutput.innerHTML = `<img src="${data.generated_image_url}" alt="Generated Image" class="max-w-full h-auto rounded-lg shadow-md mt-4 mx-auto">`;
+                    } else if (outputType === 'code' && data.generated_code) {
+                        // Display code in a preformatted block for better readability
+                        generatedOutput.innerHTML = `<pre class="code-block"><code>${escapeHTML(data.generated_code)}</code></pre>`;
+                    } else if (data.generated_text) {
+                        generatedOutput.textContent = data.generated_text;
+                    } else {
+                        // Fallback if no specific type data is returned but request was OK
+                        generatedOutput.textContent = "Generated content is not in the expected format for the selected type.";
+                    }
+                } else {
+                    errorOutput.textContent = data.error || 'An unknown error occurred.';
+                    errorOutput.classList.remove('hidden');
+                    generatedOutput.innerHTML = 'Your generated content will appear here.';
+                }
+            } catch (error) {
+                console.error('Fetch error:', error);
+                errorOutput.textContent = 'Network error: Could not connect to the server.';
+                errorOutput.classList.remove('hidden');
+                generatedOutput.innerHTML = 'Your generated content will appear here.';
+            } finally {
+                // Hide loading state
+                buttonText.classList.remove('hidden');
+                spinner.classList.add('hidden');
+                generateBtn.disabled = false;
+            }
+        });
+
+        // Helper function to escape HTML for displaying code
+        function escapeHTML(str) {
+            const div = document.createElement('div');
+            div.appendChild(document.createTextNode(str));
+            return div.innerHTML;
+        }
+    </script>
+</body>
+</html>
